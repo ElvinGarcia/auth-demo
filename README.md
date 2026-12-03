@@ -107,27 +107,31 @@ uv run uvicorn api.main:app --reload
 ## How the demo accounts work
 
 There is no registration. The **first login with a new username creates the
-account** at that level, using whatever password you typed; later logins must
-match it. The same username can exist at several levels as separate accounts.
+account** at Level 0, using whatever password you typed. That username and
+password are also provisioned as separate accounts at Levels 1–5, each with
+that level's password storage and factor setup. Log in separately at each level
+and complete its normal factor flow; later logins must match the password.
 
-Each level has its own session cookie, scoped to that level's API. You can stay
-logged in at all six levels in the same browser; logging in or out at one level
-does not affect the others. Attacker views use their own level's session too.
-After upgrading from the shared-cookie version, log in again at each level.
+Each level has its own session cookie. Levels 1–5 keep their cookies scoped to
+that level's API; the Level 0 cookie is available across the demo API so attacker
+views can show the matching account you created there. Logging in or out at one
+level does not affect the others. After upgrading from the shared-cookie version,
+log in again at each level.
 
 Four weak seeded accounts exist at every level so the attacker views have
-something to attack: `admin`, `alice`, `bob` and `carol`. Attacker views only
-ever show the seeded accounts plus **your own**, never other visitors'.
+something to attack: `admin`, `alice`, `bob` and `carol`. Attacker views show
+those accounts, your own account at that level, and your matching Level 0
+account while logged in there; they never show other visitors' accounts.
 
 ## Trying each level
 
 | Level | What to do |
 |---|---|
-| 0, 1 | Log in as a new user, then open the attacker view: the dump, the replay, and the guessing script below |
-| 2 | Log in, read the code in the simulated phone panel. In the attacker view, "SIM swap" admin's number and log in as admin |
-| 3 | Log in, read the code in the simulated mailbox. In the attacker view, open admin's mailbox with the reused password |
-| 4 | Scan the QR code with an authenticator app (or use the built-in demo one). In the attacker view, read the leaked secrets and compute admin's codes |
-| 5 | Register a passkey or security key (Touch ID works on a Mac). In the attacker view, try the leaked table, a made-up response, and a replay |
+| 0, 1 | Create an account at Level 0, then use the same credentials at Level 1. The attacker view shows your account while you are logged in at Level 0. |
+| 2 | Log in and read the code in the simulated phone panel. In the attacker view, enter your Level 0 username and password to try the SIM-swap scenario against your account. |
+| 3 | Log in and read the code in the simulated mailbox. In the attacker view, enter your Level 0 username and password to try opening your account's mailbox. |
+| 4 | Scan the QR code with an authenticator app (or use the built-in demo one). In the attacker view, select your account's leaked secret and compute its codes. |
+| 5 | Register a passkey or security key (Touch ID works on a Mac). In the attacker view, select your account to try the leaked-table and made-up-response scenarios. |
 
 For Level 5, open the site as exactly `http://localhost:8000`. If the page shows
 a red address warning, set the `WEBAUTHN_*` variables below.

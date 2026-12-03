@@ -1,5 +1,12 @@
+import re
+
+from fastapi.testclient import TestClient
+
 from api.auth.level0 import seed
 from api.db import db
+from api.main import app
+from api.passwords import verify_password
+from tests.softkey import SoftKey
 
 
 def login(client, username="dave", password="s3cret"):
@@ -11,6 +18,125 @@ def test_first_login_creates_account(client):
     assert r.status_code == 200
     assert r.json() == {"username": "dave", "created": True}
     assert client.get("/api/level0/me").json() == {"username": "dave", "level": 0}
+
+
+def test_new_account_is_provisioned_across_levels_and_visible_to_attacker(client):
+    assert login(client).json()["created"] is True
+
+    with db() as conn:
+        rows = conn.execute(
+            "SELECT level, id, password FROM users WHERE username = 'dave' ORDER BY level"
+        ).fetchall()
+        assert [row["level"] for row in rows] == list(range(6))
+        assert rows[0]["password"] == "s3cret"
+        assert all(verify_password("s3cret", row["password"]) for row in rows[1:])
+
+        assert conn.execute(
+            """SELECT 1 FROM sms_numbers WHERE user_id = ? AND device IS NOT NULL""",
+            (rows[2]["id"],),
+        ).fetchone()
+        assert conn.execute(
+            "SELECT 1 FROM email_addresses WHERE user_id = ?", (rows[3]["id"],)
+        ).fetchone()
+        totp = conn.execute(
+            "SELECT confirmed FROM totp_secrets WHERE user_id = ?", (rows[4]["id"],)
+        ).fetchone()
+        assert totp["confirmed"] == 0
+        assert conn.execute(
+            "SELECT 1 FROM webauthn_credentials WHERE user_id = ?", (rows[5]["id"],)
+        ).fetchone() is None
+
+    dump = client.get("/api/level1/attacker/dump").json()
+    assert any(row["username"] == "dave" for row in dump["rows"])
+
+    level1_login = client.post(
+        "/api/level1/login", json={"username": "dave", "password": "s3cret"}
+    )
+    assert level1_login.status_code == 200
+    assert level1_login.json()["created"] is False
+
+    level2_targets = client.get("/api/level2/attacker/targets").json()["targets"]
+    level2_target = next(target for target in level2_targets if target["username"] == "dave")
+    assert not level2_target["held_by_you"]
+    assert client.post(
+        "/api/level2/attacker/sim-swap", json={"username": "dave"}
+    ).status_code == 200
+    assert client.post(
+        "/api/level2/login", json={"username": "dave", "password": "s3cret"}
+    ).status_code == 200
+    sms_messages = client.get("/api/level2/attacker/inbox").json()["messages"]
+    sms_code = re.search(r"\b(\d{6})\b", sms_messages[0]["body"]).group(1)
+    assert client.post("/api/level2/verify", json={"code": sms_code}).status_code == 200
+
+    level3_targets = client.get("/api/level3/attacker/targets").json()["targets"]
+    level3_target = next(target for target in level3_targets if target["username"] == "dave")
+    assert not level3_target["mailbox_open"]
+    assert client.post(
+        "/api/level3/login", json={"username": "dave", "password": "s3cret"}
+    ).status_code == 200
+    assert client.post(
+        "/api/level3/attacker/mailbox/open",
+        json={"username": "dave", "password": "s3cret"},
+    ).status_code == 200
+    mail_messages = client.get("/api/level3/attacker/mailbox").json()["messages"]
+    mail_code = re.search(r"\b(\d{6})\b", mail_messages[0]["body"]).group(1)
+    assert client.post("/api/level3/verify", json={"code": mail_code}).status_code == 200
+
+    assert any(
+        row["username"] == "dave"
+        for row in client.get("/api/level4/attacker/dump").json()["rows"]
+    )
+
+    stranger = TestClient(app)
+    assert all(
+        row["username"] != "dave"
+        for row in stranger.get("/api/level1/attacker/dump").json()["rows"]
+    )
+    assert all(
+        target["username"] != "dave"
+        for target in stranger.get("/api/level2/attacker/targets").json()["targets"]
+    )
+    assert all(
+        target["username"] != "dave"
+        for target in stranger.get("/api/level3/attacker/targets").json()["targets"]
+    )
+    assert all(
+        row["username"] != "dave"
+        for row in stranger.get("/api/level4/attacker/dump").json()["rows"]
+    )
+
+    for level in (2, 3):
+        response = client.post(
+            f"/api/level{level}/login",
+            json={"username": "dave", "password": "s3cret"},
+        )
+        assert response.status_code == 200
+        assert response.json()["created"] is False
+        assert response.json()["step"] == "code"
+
+    level4_login = client.post(
+        "/api/level4/login", json={"username": "dave", "password": "s3cret"}
+    )
+    assert level4_login.status_code == 200
+    assert level4_login.json()["created"] is False
+    assert level4_login.json()["step"] == "enroll"
+
+    level5_login = client.post(
+        "/api/level5/login", json={"username": "dave", "password": "s3cret"}
+    )
+    assert level5_login.status_code == 200
+    assert level5_login.json()["created"] is False
+    assert level5_login.json()["step"] == "register"
+    key = SoftKey()
+    registered = client.post(
+        "/api/level5/register/finish",
+        json={"credential": key.register(level5_login.json()["options"])},
+    )
+    assert registered.status_code == 200
+    assert any(
+        row["username"] == "dave"
+        for row in client.get("/api/level5/attacker/dump").json()["rows"]
+    )
 
 
 def test_second_login_needs_same_password(client):

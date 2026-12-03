@@ -14,29 +14,30 @@
 
   <div class="banner" role="note">
     Simulation against this demo only. The SIM swap below moves a seeded demo
-    account's fake number to this browser. Nothing real is involved.
+    account's or your Level 0 account's fake number to this browser. Nothing real is involved.
   </div>
 
   <section class="card">
     <h2>Scenario</h2>
-    <p>You already have <strong>admin</strong>'s password (<code>admin123</code>): it was in the
-      Level 0 dump and falls to guessing at Level 1. Level 2 adds a code texted to
-      admin's phone. You do not have admin's phone, but you do not need it.</p>
+    <p>Choose a seeded account or your Level 0 account. You know its password, but Level 2
+      adds a code texted to its phone. Can a SIM swap get around that second factor?</p>
     <ol class="steps">
       <li>
-        <strong>SIM swap.</strong> Convince the carrier to move admin's number to a SIM you control.
-        Carriers have been talked into this by phone, by insiders and by forged ID.
+        <strong>SIM swap.</strong> Move the selected account's simulated number to this browser.
         <div class="row" style="margin-top:8px">
-          <button class="secondary" type="button" id="swap">Swap admin's number to my SIM</button>
+          <label for="username">Target username</label>
+          <input id="username" type="text" value="admin" maxlength="32">
+          <button class="secondary" type="button" id="swap">Swap selected number to my SIM</button>
           <span class="muted" id="swap-state"></span>
         </div>
       </li>
       <li>
-        <strong>Log in with the known password.</strong> The site texts a code to admin's number,
-        which is now yours.
+        <strong>Log in with the known password.</strong> The site texts a code to the selected
+        account's number, which is now yours.
         <div class="row" style="margin-top:8px">
-          <input id="pw" type="text" value="admin123" aria-label="Known password" maxlength="128">
-          <button class="secondary" type="button" id="login">Log in as admin</button>
+          <label for="pw">Known password</label>
+          <input id="pw" type="text" value="admin123" maxlength="128">
+          <button class="secondary" type="button" id="login">Log in as selected user</button>
         </div>
       </li>
       <li>
@@ -89,7 +90,7 @@
   const setMsg = (text, kind = "") => { $("msg").textContent = text; $("msg").className = "msg " + kind; };
 
   async function refresh() {
-    const inbox = await api("/api/level2/inbox");
+    const inbox = await api("/api/level2/attacker/inbox");
     if (inbox.ok) renderInbox($("inbox"), inbox.data.messages);
     const t = await api("/api/level2/attacker/targets");
     if (!t.ok) {
@@ -97,22 +98,25 @@
       for (const id of ["swap", "login", "verify"]) $(id).disabled = true;
       return;
     }
-    const admin = t.data.targets.find((x) => x.username === "admin");
-    $("swap-state").textContent = admin && admin.held_by_you
-      ? `You now hold ${admin.number}` : "You do not hold admin's number yet.";
+    const target = t.data.targets.find((x) => x.username === $("username").value.trim());
+    $("swap-state").textContent = target && target.held_by_you
+      ? `You hold ${target.username}'s number (${target.number})`
+      : target ? `You do not hold ${target.username}'s number yet.` : "Choose a seeded account or your Level 0 account.";
   }
   refresh();
   setInterval(() => { if (!document.hidden) refresh(); }, 2000);
 
   $("swap").addEventListener("click", async () => {
-    const res = await api("/api/level2/attacker/sim-swap", { username: "admin" });
-    setMsg(res.ok ? "Number swapped. Texts for admin now arrive on your SIM." : errorText(res),
+    const username = $("username").value.trim();
+    const res = await api("/api/level2/attacker/sim-swap", { username });
+    setMsg(res.ok ? `Number swapped. Texts for ${username} now arrive on your SIM.` : errorText(res),
            res.ok ? "ok" : "err");
     refresh();
   });
 
   $("login").addEventListener("click", async () => {
-    const res = await api("/api/level2/login", { username: "admin", password: $("pw").value });
+    const username = $("username").value.trim();
+    const res = await api("/api/level2/login", { username, password: $("pw").value });
     setMsg(res.ok ? `Password accepted. A code was sent to the number ${res.data.phone_hint}.`
                   : errorText(res), res.ok ? "ok" : "err");
     refresh();

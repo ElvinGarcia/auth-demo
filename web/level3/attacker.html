@@ -13,27 +13,29 @@
   <p class="sub">The code goes to an inbox. Whose inbox is it really?</p>
 
   <div class="banner" role="note">
-    Simulation against this demo only, using the seeded demo accounts and fake
-    <code>.invalid</code> addresses. Nothing real is involved.
+    Simulation against this demo only, using seeded demo accounts or your Level 0 account
+    and fake <code>.invalid</code> addresses. Nothing real is involved.
   </div>
 
   <section class="card">
     <h2>Scenario</h2>
-    <p>You have <strong>admin</strong>'s password (<code>admin123</code>) from the earlier
-      levels. Level 3 emails a code to <code>admin@demo.invalid</code>. Like many people,
-      admin uses the <strong>same password</strong> for their email account.</p>
+    <p>Choose a seeded account or your Level 0 account. Level 3 emails a code to its simulated
+      mailbox. If the mailbox reuses the account password, can you open it and read the code?</p>
     <ol class="steps">
       <li>
-        <strong>Log in with the known password.</strong> The site emails a code to admin's mailbox.
+        <strong>Log in with the known password.</strong> The site emails a code to the selected mailbox.
         <div class="row" style="margin-top:8px">
-          <input id="pw" type="text" value="admin123" aria-label="Known password" maxlength="128">
-          <button class="secondary" type="button" id="login">Log in as admin</button>
+          <label for="username">Target username</label>
+          <input id="username" type="text" value="admin" maxlength="32">
+          <label for="pw">Known password</label>
+          <input id="pw" type="text" value="admin123" maxlength="128">
+          <button class="secondary" type="button" id="login">Log in as selected user</button>
         </div>
       </li>
       <li>
-        <strong>Open admin's mailbox.</strong> Try the same password on the email account.
+        <strong>Open the selected account's mailbox.</strong> Try the same password on the email account.
         <div class="row" style="margin-top:8px">
-          <button class="secondary" type="button" id="open">Open admin's mailbox</button>
+          <button class="secondary" type="button" id="open">Open selected mailbox</button>
           <span class="muted" id="open-state"></span>
         </div>
       </li>
@@ -51,7 +53,7 @@
 
   <section class="mailbox" aria-label="Mailbox open in this browser">
     <h2>Mailbox open in your browser</h2>
-    <p class="sub muted">Until you open admin's mailbox (step 2), this stays empty: the code goes somewhere you cannot read.</p>
+    <p class="sub muted">Until you open the selected mailbox (step 2), the code goes somewhere you cannot read.</p>
     <div id="mailbox"></div>
   </section>
 
@@ -89,7 +91,7 @@
   const setMsg = (text, kind = "") => { $("msg").textContent = text; $("msg").className = "msg " + kind; };
 
   async function refresh() {
-    const box = await api("/api/level3/mailbox");
+    const box = await api("/api/level3/attacker/mailbox");
     if (box.ok) renderMailbox($("mailbox"), box.data.addresses, box.data.messages);
     const t = await api("/api/level3/attacker/targets");
     if (!t.ok) {
@@ -97,22 +99,28 @@
       for (const id of ["login", "open", "verify"]) $(id).disabled = true;
       return;
     }
-    const admin = t.data.targets.find((x) => x.username === "admin");
-    $("open-state").textContent = admin && admin.mailbox_open
-      ? `${admin.address} is open in this browser` : "Admin's mailbox is not open yet.";
+    const target = t.data.targets.find((x) => x.username === $("username").value.trim());
+    $("open-state").textContent = target && target.mailbox_open
+      ? `${target.address} is open in this browser`
+      : target ? `${target.username}'s mailbox is not open yet.` : "Choose a seeded account or your Level 0 account.";
   }
   refresh();
   setInterval(() => { if (!document.hidden) refresh(); }, 2000);
 
   $("login").addEventListener("click", async () => {
-    const res = await api("/api/level3/login", { username: "admin", password: $("pw").value });
+    const username = $("username").value.trim();
+    const res = await api("/api/level3/login", { username, password: $("pw").value });
     setMsg(res.ok ? `Password accepted. A code was emailed to ${res.data.email_hint}.` : errorText(res),
            res.ok ? "ok" : "err");
     refresh();
   });
 
   $("open").addEventListener("click", async () => {
-    const res = await api("/api/level3/mailbox/login", { username: "admin", password: $("pw").value });
+    const username = $("username").value.trim();
+    const res = await api("/api/level3/attacker/mailbox/open", {
+      username,
+      password: $("pw").value,
+    });
     setMsg(res.ok ? `Opened ${res.data.address}: the same password works there too.` : errorText(res),
            res.ok ? "ok" : "err");
     refresh();

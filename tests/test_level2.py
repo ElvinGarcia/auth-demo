@@ -28,6 +28,11 @@ def latest_code(client):
     return re.search(r"\b(\d{6})\b", messages[0]["body"]).group(1)
 
 
+def latest_attacker_code(client):
+    messages = client.get(f"{L}/attacker/inbox").json()["messages"]
+    return re.search(r"\b(\d{6})\b", messages[0]["body"]).group(1)
+
+
 def verify(client, code):
     return client.post(f"{L}/verify", json={"code": code})
 
@@ -147,8 +152,8 @@ def test_levels_do_not_share_sessions(client):
 def test_sim_swap_redirects_the_code_to_the_attacker(client):
     attacker = client
     assert attacker.post(f"{L}/attacker/sim-swap", json={"username": "admin"}).status_code == 200
-    assert login(attacker, "admin", "admin123").status_code == 200  # password already known
-    assert full_login(attacker, "admin", "admin123").status_code == 200
+    assert login(attacker, "admin", "admin123").status_code == 200
+    assert verify(attacker, latest_attacker_code(attacker)).status_code == 200
     assert attacker.get(f"{L}/me").json()["username"] == "admin"
 
 
@@ -180,4 +185,5 @@ def test_targets_list_hides_other_visitors(client):
 def test_attacker_view_can_be_switched_off(client, monkeypatch):
     monkeypatch.setenv("ATTACKER_VIEW", "0")
     assert client.get(f"{L}/attacker/targets").status_code == 404
+    assert client.get(f"{L}/attacker/inbox").status_code == 404
     assert client.post(f"{L}/attacker/sim-swap", json={"username": "admin"}).status_code == 404

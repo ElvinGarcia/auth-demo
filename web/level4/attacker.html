@@ -13,16 +13,19 @@
   <p class="sub">Nothing is sent anywhere. What is left to attack?</p>
 
   <div class="banner" role="note">
-    Simulation against this demo only, using the seeded demo accounts. Nothing real is involved.
+    Simulation against this demo only, using seeded demo accounts or your Level 0 account. Nothing real is involved.
   </div>
 
   <section class="card">
     <h2>1. What the earlier attacks do here</h2>
-    <p>You know <strong>admin</strong>'s password (<code>admin123</code>). At Levels 2 and 3 you
-      stole the code in transit by swapping a SIM or opening a mailbox. Here the code is computed
-      on admin's own device and never travels, so there is nothing to swap or open.</p>
+    <p>Choose a seeded account or your Level 0 account. At Levels 2 and 3, a code traveled by
+      SMS or email. Here the selected account's code is computed on its own device and never travels.</p>
     <div class="row">
-      <button class="secondary" type="button" id="login1">Log in as admin with the password</button>
+      <label for="username">Target username</label>
+      <input id="username" type="text" value="admin" maxlength="32">
+      <label for="pw">Known password</label>
+      <input id="pw" type="text" value="admin123" maxlength="128">
+      <button class="secondary" type="button" id="login1">Log in as selected user</button>
       <button class="secondary" type="button" id="guess">Guess 6 codes</button>
     </div>
     <div class="log" id="log1" role="status" aria-live="polite"></div>
@@ -41,13 +44,13 @@
       </table>
     </div>
     <p class="muted" id="hidden-note"></p>
-    <p>An authenticator app is just those secrets plus a clock. Load admin's into one:</p>
+    <p>An authenticator app is just those secrets plus a clock. Load a selected user's secret into one:</p>
     <div class="authbox">
       <h2>Your authenticator (computes codes offline)</h2>
       <div id="auth"></div>
     </div>
     <div class="row" style="margin-top:12px">
-      <button class="secondary" type="button" id="login2">Log in as admin: password + computed code</button>
+      <button class="secondary" type="button" id="login2">Log in as selected user: password + computed code</button>
     </div>
     <div class="log" id="log2" role="status" aria-live="polite"></div>
   </section>
@@ -86,6 +89,7 @@
 
   const $ = (id) => document.getElementById(id);
   const auth = mountAuthenticator($("auth"), { label: "Secret key (paste one, or click a row above)" });
+  let loadedSecretUsername = "";
 
   function line(container, text, kind = "") {
     const d = document.createElement("div");
@@ -101,9 +105,12 @@
   }
 
   $("login1").addEventListener("click", async () => {
-    const res = await api("/api/level4/login", { username: "admin", password: "admin123" });
+    const res = await api("/api/level4/login", {
+      username: $("username").value.trim(),
+      password: $("pw").value,
+    });
     $("log1").replaceChildren();
-    line($("log1"), res.ok ? "Password accepted. The site now waits for a code from admin's authenticator."
+    line($("log1"), res.ok ? "Password accepted. The site now waits for a code from the selected authenticator."
                            : errorText(res), res.ok ? "good" : "bad");
   });
 
@@ -127,8 +134,15 @@
       tr.style.cursor = "pointer";
       tr.title = "Click to load into the authenticator";
       tr.append(td(r.username), td(r.secret, "mono bad"));
-      tr.addEventListener("click", () => auth.setSecret(r.secret));
-      if (r.username === "admin") auth.setSecret(r.secret);
+      tr.addEventListener("click", () => {
+        $("username").value = r.username;
+        loadedSecretUsername = r.username;
+        auth.setSecret(r.secret);
+      });
+      if (r.username === $("username").value.trim()) {
+        loadedSecretUsername = r.username;
+        auth.setSecret(r.secret);
+      }
       $("dump-body").appendChild(tr);
     }
     $("hidden-note").textContent = res.data.hidden > 0
@@ -138,15 +152,19 @@
   $("login2").addEventListener("click", async () => {
     const out = $("log2");
     out.replaceChildren();
+    const username = $("username").value.trim();
     const secret = auth.getSecret();
     if (!secret) return line(out, "Read the leaked table first so there is a secret to load.", "bad");
-    const login = await api("/api/level4/login", { username: "admin", password: "admin123" });
+    if (loadedSecretUsername !== username) {
+      return line(out, "Select the matching user's secret from the leaked table first.", "bad");
+    }
+    const login = await api("/api/level4/login", { username, password: $("pw").value });
     if (!login.ok) return line(out, errorText(login), "bad");
     line(out, "Password accepted.");
     const code = await totp(secret);
     line(out, `Computed code from the stolen secret: ${code}`);
     const res = await api("/api/level4/verify", { code });
-    line(out, res.ok ? `Logged in as ${res.data.username}. Both factors passed without admin's device.`
+    line(out, res.ok ? `Logged in as ${res.data.username}. Both factors passed without the selected user's device.`
                      : `Rejected: ${errorText(res)}`, res.ok ? "bad" : "good");
   });
 </script>

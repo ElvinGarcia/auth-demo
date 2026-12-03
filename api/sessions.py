@@ -22,6 +22,8 @@ def session_cookie_name(level: int) -> str:
 
 
 def session_cookie_path(level: int) -> str:
+    if level == 0:
+        return "/api"
     return f"/api/level{level}"
 
 

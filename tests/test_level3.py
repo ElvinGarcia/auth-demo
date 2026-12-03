@@ -29,6 +29,11 @@ def latest_code(client):
     return re.search(r"\b(\d{6})\b", messages[0]["body"]).group(1)
 
 
+def latest_attacker_code(client):
+    messages = client.get(f"{L}/attacker/mailbox").json()["messages"]
+    return re.search(r"\b(\d{6})\b", messages[0]["body"]).group(1)
+
+
 def verify(client, code):
     return client.post(f"{L}/verify", json={"code": code})
 
@@ -168,9 +173,9 @@ def test_any_number_of_browsers_can_open_one_mailbox(client):
 def test_known_password_opens_the_mailbox_and_defeats_the_factor(client):
     attacker = client
     assert login(attacker, "admin", "admin123").status_code == 200
-    assert attacker.get(f"{L}/mailbox").json()["messages"] == []  # code went to a mailbox we cannot read
-    attacker.post(f"{L}/mailbox/login", json={"username": "admin", "password": "admin123"})
-    assert verify(attacker, latest_code(attacker)).status_code == 200
+    assert attacker.get(f"{L}/attacker/mailbox").json()["messages"] == []
+    attacker.post(f"{L}/attacker/mailbox/open", json={"username": "admin", "password": "admin123"})
+    assert verify(attacker, latest_attacker_code(attacker)).status_code == 200
     assert attacker.get(f"{L}/me").json()["username"] == "admin"
 
 
@@ -186,7 +191,7 @@ def test_targets_list_hides_other_visitors(client):
 
 
 def test_targets_show_which_mailboxes_you_have_open(client):
-    client.post(f"{L}/mailbox/login", json={"username": "admin", "password": "admin123"})
+    client.post(f"{L}/attacker/mailbox/open", json={"username": "admin", "password": "admin123"})
     targets = {t["username"]: t for t in client.get(f"{L}/attacker/targets").json()["targets"]}
     assert targets["admin"]["mailbox_open"] is True
     assert targets["alice"]["mailbox_open"] is False
@@ -195,3 +200,8 @@ def test_targets_show_which_mailboxes_you_have_open(client):
 def test_attacker_view_can_be_switched_off(client, monkeypatch):
     monkeypatch.setenv("ATTACKER_VIEW", "0")
     assert client.get(f"{L}/attacker/targets").status_code == 404
+    assert client.get(f"{L}/attacker/mailbox").status_code == 404
+    assert client.post(
+        f"{L}/attacker/mailbox/open",
+        json={"username": "admin", "password": "admin123"},
+    ).status_code == 404

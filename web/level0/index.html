@@ -29,7 +29,7 @@
       <button class="primary" type="submit">Log in</button>
     </form>
     <p class="muted" style="font-size:0.85rem;margin:12px 0 0">
-      No registration. A new username is created the first time you log in with it.
+      No registration. A new username first used here is created at every level.
     </p>
     <div class="msg" id="msg" role="status" aria-live="polite"></div>
   </section>
@@ -78,7 +78,7 @@
       showSession(
         res.data.username,
         res.data.created
-          ? "New account created. That password is now stored in plaintext."
+          ? "Account created at every level. Level 0 stores your password in plaintext; other levels keep their own factor setup."
           : ""
       );
     } else {
